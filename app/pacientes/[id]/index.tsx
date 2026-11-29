@@ -29,6 +29,7 @@ import { useFocusEffectConSync } from '../../../src/sincronizacion/eventos';
 import { Cargando, EnlaceTexto, estilos } from '../../../src/ui/componentes';
 import { Alert } from '../../../src/ui/dialogo';
 import { AvisoPro } from '../../../src/ui/pro';
+import { DescargarWord } from '../../../src/ui/DescargarWord';
 import { colores, espacio, radio, texto } from '../../../src/ui/tema';
 
 // ---------------------------------------------------------------------------
@@ -217,6 +218,7 @@ export default function Expediente() {
             void cargar();
           }}
         />
+        <DescargarWord pacienteId={p.id} />
       </ScrollView>
     </KeyboardAvoidingView>
   );

@@ -24,8 +24,8 @@ export interface TipoArchivo {
   titulo: string;
 }
 
-/** Guarda cualquier archivo de texto con la hoja de compartir del teléfono (Archivos, Drive, correo, AirDrop…). */
-export async function guardarArchivo(nombre: string, texto: string, tipo: TipoArchivo): Promise<() => void> {
+/** Guarda cualquier archivo (texto o bytes) con la hoja de compartir del teléfono (Archivos, Drive, correo, AirDrop…). */
+export async function guardarArchivo(nombre: string, texto: string | Uint8Array, tipo: TipoArchivo): Promise<() => void> {
   if (!(await Sharing.isAvailableAsync())) throw new Error('Este teléfono no permite compartir archivos desde la app.');
   const archivo = new File(Paths.cache, nombre);
   const borrar = () => {

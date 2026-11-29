@@ -21,6 +21,7 @@ import { Aviso, Boton, Cargando, Dato, EnlaceTexto, PantallaSimple, Seccion, est
 import { colores, espacio, radio, texto } from '../../../src/ui/tema';
 import { usePlan } from '../../../src/plan/PlanProvider';
 import { irAPlanes } from '../../../src/ui/pro';
+import { DescargarWord } from '../../../src/ui/DescargarWord';
 
 function medidas(c: Consulta): string {
   const partes: string[] = [];
@@ -270,6 +271,7 @@ export default function Expediente() {
         <Dato etiqueta="Autoriza manejo de datos" valor={paciente.consentimientoDatos ? 'Sí' : 'No registrado'} />
         <Dato etiqueta="Autoriza mensajes por WhatsApp" valor={paciente.consentimientoWhatsapp ? 'Sí' : 'No registrado'} />
       </Seccion>
+      <DescargarWord pacienteId={paciente.id} />
     </PantallaSimple>
   );
 }
