@@ -15,7 +15,7 @@ import { useBloqueo } from '../src/seguridad/BloqueoProvider';
 import { diasDesde, leerInfoRespaldo, resumenActual } from '../src/db/respaldo';
 import { edadDesdeISO } from '../src/domain/fechas';
 import { FilaCita } from '../src/ui/agenda';
-import { Aviso, PantallaSimple, Seccion, estilos } from '../src/ui/componentes';
+import { PantallaSimple, Seccion, estilos } from '../src/ui/componentes';
 import { colores, espacio, radio, texto } from '../src/ui/tema';
 import { IndicadorSync } from '../src/sincronizacion/IndicadorSync';
 import { textoDinero } from '../src/caja/dinero';
@@ -135,8 +135,6 @@ export default function Panel() {
         }}
       />
       <Text style={s.fecha}>Hoy, {textoFechaLarga(hoy, false)}</Text>
-
-      <Aviso>Versión de desarrollo: use solo pacientes ficticios.</Aviso>
 
       <IndicadorSync />
 

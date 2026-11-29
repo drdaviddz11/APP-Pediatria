@@ -10,7 +10,7 @@ import { Alert } from '../../src/ui/dialogo';
 import { borrarPacientesDemo, buscarPacientes, ResumenPaciente } from '../../src/db/pacientes';
 import { cargarPacientesDemo } from '../../src/db/demo';
 import { edadDesdeISO, textoFechaHora } from '../../src/domain/fechas';
-import { Aviso, Boton, EnlaceTexto, estilos } from '../../src/ui/componentes';
+import { Boton, EnlaceTexto, estilos } from '../../src/ui/componentes';
 import { ANCHO_MAXIMO, colores, espacio, radio, texto } from '../../src/ui/tema';
 import { marcarActividad } from '../../src/seguridad/actividad';
 
@@ -89,11 +89,7 @@ export default function Pacientes() {
         ListHeaderComponent={
           paraConsulta ? (
             <Text style={[estilos.suave, { marginBottom: espacio.m }]}>Toque el paciente al que le registrará la consulta.</Text>
-          ) : (
-          <Aviso>
-            Versión de desarrollo: use solo pacientes ficticios. Haga respaldos con frecuencia.
-          </Aviso>
-          )
+          ) : null
         }
         ListEmptyComponent={
           cargado && !paraConsulta ? (
