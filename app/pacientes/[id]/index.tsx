@@ -7,9 +7,11 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { ComponentRef, useCallback, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { evaluarConsulta } from '../../../src/crecimiento/consulta';
-import { resumenNutricional } from '../../../src/crecimiento/interpretacion';
-import { agregarNota, corregirVisita, crearVisita, listarConsultas, listarNotas, puedeCorregirVisita, VisitaEntrada } from '../../../src/db/consultas';
+import { alertasTendencia, evaluarConsulta } from '../../../src/crecimiento/consulta';
+import { AVISO_CLINICO, interpretarIndicador, resumenNutricional, sustento } from '../../../src/crecimiento/interpretacion';
+import type { ResultadoEvaluacion } from '../../../src/crecimiento/tipos';
+import { COLOR_NIVEL } from '../../../src/ui/EvaluacionNutricional';
+import { agregarNota, corregirVisita, crearVisita, listarConsultas, listarNotas, puedeCorregirVisita, tipoMedicionPorEdad, VisitaEntrada } from '../../../src/db/consultas';
 import { vincularConsulta } from '../../../src/db/agenda';
 import { corregirDatosBasicos, obtenerPaciente } from '../../../src/db/pacientes';
 import { crearFavorito, crearReceta, indicacionesSinFavorito, listarFavoritos, PESO_MAXIMO, PESO_MINIMO, Receta, recetasDePaciente, usarFavorito, validarIndicaciones } from '../../../src/db/recetas';
@@ -208,6 +210,7 @@ export default function Expediente() {
           edadMeses={edadMeses}
           favoritos={favoritos}
           alCambiarFavoritos={recargarFavoritos}
+          anterior={ultimaConPeso}
           citaId={citaId}
           alGuardar={() => {
             if (citaId) router.setParams({ citaId: undefined });
@@ -325,7 +328,7 @@ function BloqueVisita({
   const mismoDia = puedeCorregirVisita(v.creadoEn);
 
   const ev = evaluarConsulta(p, v);
-  const resumen = ev ? resumenNutricional(ev).map((r) => r.texto).join(' · ') : '';
+
   const medidas = [
     v.pesoKg != null ? `Peso ${textoPeso(v.pesoKg)}` : null,
     v.tallaCm != null ? `Talla ${v.tallaCm} cm` : null,
@@ -386,6 +389,7 @@ function BloqueVisita({
       {corrigiendo ? (
         <View style={{ gap: espacio.s }}>
           <CamposMedidas b={b} setB={(x) => setB((a) => ({ ...a, ...x }))} conPC={edadMeses != null && edadMeses < 36} />
+          <DiagnosticoEnVivo paciente={p} b={b} edadMeses={edadMeses} anterior={null} fechaHora={v.fechaHora} />
           <Entrada valor={b.texto} alCambiar={(t) => setB((a) => ({ ...a, texto: t }))} multilinea placeholder="Escriba la visita" />
           <CitaControl valor={b.control} alCambiar={(t) => setB((a) => ({ ...a, control: t }))} desde={aISO(deDate(new Date(v.fechaHora)))} />
           <FilaBotones guardar={() => void guardarCorreccion()} cancelar={() => setCorrigiendo(false)} />
@@ -393,7 +397,7 @@ function BloqueVisita({
       ) : (
         <>
           {medidas.length > 0 && <Text style={s.medidas}>{medidas.join(' · ')}</Text>}
-          {resumen !== '' && <Text style={s.resumen}>{resumen}</Text>}
+          {ev && <TarjetaDiagnostico ev={ev} compacta />}
           {anteriores.map(([t, x]) => (
             <Text key={t} style={s.textoVisita}>
               <Text style={{ fontWeight: '700' }}>{t}: </Text>
@@ -468,6 +472,7 @@ function NuevaVisita({
   edadMeses,
   favoritos,
   alCambiarFavoritos,
+  anterior,
   citaId,
   alGuardar,
 }: {
@@ -475,6 +480,8 @@ function NuevaVisita({
   edadMeses: number | null;
   favoritos: { id: string; texto: string }[];
   alCambiarFavoritos: () => void;
+  /** Última visita con peso o talla, para avisar si el puntaje Z cayó. */
+  anterior: Consulta | null;
   citaId?: string;
   alGuardar: () => void;
 }) {
@@ -539,6 +546,7 @@ function NuevaVisita({
     <View style={[s.visita, s.nueva]}>
       <Text style={s.visitaFecha}>Visita de hoy · {fechaReceta(new Date())}</Text>
       <CamposMedidas b={b} setB={setB} conPC={edadMeses != null && edadMeses < 36} />
+      <DiagnosticoEnVivo paciente={p} b={b} edadMeses={edadMeses} anterior={anterior} />
       <Entrada valor={b.texto} alCambiar={(t) => setB({ texto: t })} multilinea alto={200} placeholder="Escriba la visita: lo que necesite, como en su cuaderno." />
 
       <Text style={[s.visitaFecha, { marginTop: espacio.m }]}>℞ Receta</Text>
@@ -712,6 +720,74 @@ function Favoritos({ favoritos, alElegir }: { favoritos: { id: string; texto: st
   );
 }
 
+/** Diagnóstico nutricional (OMS) de lo que se va escribiendo en peso, talla y PC, sin salir del expediente. */
+function DiagnosticoEnVivo({
+  paciente: p,
+  b,
+  edadMeses,
+  anterior,
+  fechaHora,
+}: {
+  paciente: Paciente;
+  b: { peso: string; talla: string; pc: string };
+  edadMeses: number | null;
+  anterior: Consulta | null;
+  fechaHora?: string;
+}) {
+  const m = leerMedidas(b);
+  // Mientras se escribe (o con una medida fuera de rango) no se muestra nada; al guardar se avisa el error.
+  if ('error' in m || (m.pesoKg == null && m.tallaCm == null && m.pc == null)) return null;
+  const actual = {
+    fechaHora: fechaHora ?? new Date().toISOString(),
+    pesoKg: m.pesoKg,
+    tallaCm: m.tallaCm,
+    tipoMedicion: m.tallaCm != null ? tipoMedicionPorEdad(edadMeses) : null,
+    perimetroCefalicoCm: m.pc,
+    edema: false,
+  };
+  const ev = evaluarConsulta(p, actual);
+  if (!ev) return null;
+  const alertas = anterior ? alertasTendencia(evaluarConsulta(p, anterior), ev) : [];
+  const imc = m.pesoKg != null && m.tallaCm != null ? m.pesoKg / (m.tallaCm / 100) ** 2 : null;
+  return (
+    <View style={s.diagnostico}>
+      <Text style={s.diagnosticoTitulo}>Diagnóstico nutricional{imc != null ? ` · IMC ${imc.toFixed(1)}` : ''}</Text>
+      <TarjetaDiagnostico ev={ev} />
+      {alertas.map((a) => (
+        <Text key={a.indicador} style={[s.mini, { color: colores.peligro, fontWeight: '700' }]}>
+          ⚠ {a.mensaje}
+        </Text>
+      ))}
+      <Text style={s.mini}>{AVISO_CLINICO}</Text>
+    </View>
+  );
+}
+
+/** Estado nutricional con su color (normal, vigilar, alerta, grave) y el puntaje Z que lo sustenta. */
+function TarjetaDiagnostico({ ev, compacta }: { ev: ResultadoEvaluacion; compacta?: boolean }) {
+  const lineas = resumenNutricional(ev);
+  // Perímetro cefálico (menores de 3 años) y valores improbables, que el resumen no incluye.
+  const pc = ev.indicadores.find((r) => r.indicador === 'pcEdad' && r.z != null);
+  const ipc = pc ? interpretarIndicador(pc) : null;
+  if (pc && ipc) lineas.push({ ...ipc, sustento: sustento(pc) });
+  for (const r of ev.indicadores) {
+    if (!r.improbable || lineas.some((l) => l.sustento === sustento(r))) continue;
+    const i = interpretarIndicador(r);
+    if (i) lineas.push({ ...i, sustento: sustento(r) });
+  }
+  if (lineas.length === 0) return null;
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: compacta ? 2 : 0 }}>
+      {lineas.map((l) => (
+        <View key={l.sustento + l.texto} style={[s.etiquetaDx, { backgroundColor: COLOR_NIVEL[l.nivel].fondo }]}>
+          <Text style={[s.etiquetaDxTexto, { color: COLOR_NIVEL[l.nivel].texto }]}>{l.texto}</Text>
+          {!compacta && <Text style={[s.mini, { color: COLOR_NIVEL[l.nivel].texto }]}>{l.sustento}</Text>}
+        </View>
+      ))}
+    </View>
+  );
+}
+
 /** Cita de control: fecha escrita o con un toque (1 semana, 1 mes…). La usan los recordatorios de controles. */
 function CitaControl({ valor, alCambiar, desde = aISO(hoy()) }: { valor: string; alCambiar: (t: string) => void; desde?: string }) {
   const c = leerControl(valor, desde);
@@ -826,11 +902,14 @@ const s = StyleSheet.create({
   visitaCabecera: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   visitaFecha: { fontSize: texto.normal, fontWeight: '700', color: colores.primario, textTransform: 'capitalize' },
   medidas: { fontSize: texto.normal, color: colores.texto, fontWeight: '600' },
-  resumen: { fontSize: texto.pequeno, color: colores.textoSuave },
   textoVisita: { fontSize: texto.normal, color: colores.texto, lineHeight: 22 },
   nota: { fontSize: texto.pequeno, color: colores.texto, backgroundColor: colores.fondo, padding: espacio.s, borderRadius: radio.s, marginTop: 4 },
   receta: { borderTopWidth: 1, borderTopColor: colores.borde, marginTop: espacio.s, paddingTop: espacio.s, gap: 2 },
   mini: { fontSize: texto.mini, color: colores.textoSuave },
+  diagnostico: { gap: 6, marginTop: espacio.s, padding: espacio.s, borderRadius: radio.m, borderWidth: 1, borderColor: colores.borde, backgroundColor: colores.fondo },
+  diagnosticoTitulo: { fontSize: texto.pequeno, fontWeight: '700', color: colores.texto },
+  etiquetaDx: { borderRadius: radio.s, paddingVertical: 4, paddingHorizontal: 8, maxWidth: '100%' },
+  etiquetaDxTexto: { fontSize: texto.pequeno, fontWeight: '700' },
   control: { fontSize: texto.normal, color: colores.texto, fontWeight: '600', marginTop: espacio.s },
   etiqueta: { fontSize: texto.pequeno, color: colores.textoSuave, marginBottom: 2 },
   filaMedidas: { flexDirection: 'row', gap: espacio.s, marginTop: espacio.s },

@@ -8,7 +8,7 @@ import { esReferenciaDown, NOMBRE_INDICADOR, NOMBRE_REFERENCIA, ResultadoEvaluac
 import { textoEPM } from '../crecimiento/intergrowth';
 import { colores, espacio, radio, texto } from './tema';
 
-const COLOR_NIVEL: Record<Nivel, { fondo: string; texto: string }> = {
+export const COLOR_NIVEL: Record<Nivel, { fondo: string; texto: string }> = {
   normal: { fondo: '#E6F4EA', texto: colores.exito },
   vigilar: { fondo: colores.avisoSuave, texto: colores.aviso },
   alerta: { fondo: '#FDECDD', texto: '#A14A00' },
