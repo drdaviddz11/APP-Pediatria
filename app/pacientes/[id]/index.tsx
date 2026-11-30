@@ -30,6 +30,7 @@ import { Cargando, EnlaceTexto, estilos } from '../../../src/ui/componentes';
 import { Alert } from '../../../src/ui/dialogo';
 import { AvisoPro } from '../../../src/ui/pro';
 import { DescargarWord } from '../../../src/ui/DescargarWord';
+import { normalizar } from '../../../src/db/util';
 import { colores, espacio, radio, texto } from '../../../src/ui/tema';
 
 // ---------------------------------------------------------------------------
@@ -707,17 +708,37 @@ function Entrada({
   );
 }
 
+const FAVORITOS_A_LA_VISTA = 12;
+
+/** Favoritos: los más usados a la vista; con «Ver todos» o buscando, aparecen todos los guardados. */
 function Favoritos({ favoritos, alElegir }: { favoritos: { id: string; texto: string }[]; alElegir: (f: { id: string; texto: string }) => void }) {
+  const [buscar, setBuscar] = useState('');
+  const [todos, setTodos] = useState(false);
   if (favoritos.length === 0) return null;
+  const filtro = normalizar(buscar);
+  const coinciden = filtro ? favoritos.filter((f) => normalizar(f.texto).includes(filtro)) : favoritos;
+  const visibles = filtro || todos ? coinciden : coinciden.slice(0, FAVORITOS_A_LA_VISTA);
+  const hayMas = favoritos.length > FAVORITOS_A_LA_VISTA;
   return (
-    <View style={s.chips}>
-      {favoritos.slice(0, 12).map((f) => (
-        <Pressable key={f.id} onPress={() => alElegir(f)} style={({ pressed }) => [s.chip, pressed && { opacity: 0.7 }]} accessibilityRole="button">
-          <Text style={s.chipTexto} numberOfLines={1}>
-            ＋ {f.texto.split('\n')[0]}
-          </Text>
+    <View style={{ gap: espacio.s }}>
+      {hayMas && (
+        <Entrada valor={buscar} alCambiar={setBuscar} placeholder={`Buscar en sus ${favoritos.length} favoritos: amoxi, salbutamol…`} />
+      )}
+      <View style={s.chips}>
+        {visibles.map((f) => (
+          <Pressable key={f.id} onPress={() => alElegir(f)} style={({ pressed }) => [s.chip, pressed && { opacity: 0.7 }]} accessibilityRole="button">
+            <Text style={s.chipTexto} numberOfLines={1}>
+              ＋ {f.texto.split('\n')[0]}
+            </Text>
+          </Pressable>
+        ))}
+        {filtro !== '' && coinciden.length === 0 && <Text style={s.mini}>Ningún favorito coincide.</Text>}
+      </View>
+      {hayMas && !filtro && (
+        <Pressable onPress={() => setTodos((v) => !v)} accessibilityRole="button" style={{ alignSelf: 'flex-start', paddingVertical: 4 }}>
+          <Text style={s.guardarFavTexto}>{todos ? 'Ver solo los más usados' : `Ver todos (${favoritos.length})`}</Text>
         </Pressable>
-      ))}
+      )}
     </View>
   );
 }

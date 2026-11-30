@@ -32,6 +32,7 @@ function NuevaReceta() {
   const [indicaciones, setIndicaciones] = useState<string[]>(['']);
   const [favoritos, setFavoritos] = useState<Favorito[]>([]);
   const [buscar, setBuscar] = useState('');
+  const [verTodos, setVerTodos] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [fecha] = useState(() => new Date());
   const [peso, setPeso] = useState('');
@@ -166,12 +167,15 @@ function NuevaReceta() {
             {buscar ? 'Ningún favorito coincide.' : 'Todavía no hay favoritos. Escriba una indicación y toque "☆ Guardar en favoritos".'}
           </Text>
         ) : (
-          favoritos.slice(0, 30).map((f) => (
+          (buscar || verTodos ? favoritos : favoritos.slice(0, 30)).map((f) => (
             <Pressable key={f.id} onPress={() => void agregarFavorito(f)} style={({ pressed }) => [s.favorito, pressed && { opacity: 0.7 }]}>
               <Text style={s.mas}>＋</Text>
               <Text style={[estilos.pequeno, { flex: 1 }]}>{f.texto}</Text>
             </Pressable>
           ))
+        )}
+        {!buscar && favoritos.length > 30 && (
+          <EnlaceTexto texto={verTodos ? 'Ver solo los más usados' : `Ver todos (${favoritos.length})`} onPress={() => setVerTodos((v) => !v)} />
         )}
       </Seccion>
 
