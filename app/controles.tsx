@@ -1,4 +1,5 @@
-// Lista diaria: controles por agendar y recordatorios de citas, con envío de WhatsApp uno tras otro.
+// Lista diaria: controles por agendar, recordatorios de citas y a quién escribirle a los 3 días de la consulta,
+// con envío de WhatsApp uno tras otro.
 
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -19,7 +20,8 @@ import {
   recordatoriosEnviados,
   registrarMensaje,
 } from '../src/db/seguimiento';
-import { edadDesdeISO, textoFechaHora } from '../src/domain/fechas';
+import { aISO, deDate, edadDesdeISO, textoFechaHora } from '../src/domain/fechas';
+import { listaPorEscribir, marcarEscrito, PorEscribirConPaciente } from '../src/db/porEscribir';
 import { ConfigMensajes, normalizarTelefono, primerNombre, rellenarPlantilla } from '../src/seguimiento/mensajes';
 import { BotonFlecha, ChipEstado } from '../src/ui/agenda';
 import { Aviso, Boton, Cargando, EnlaceTexto, PantallaSimple, Seccion, Selector, estilos } from '../src/ui/componentes';
@@ -28,7 +30,7 @@ import { Casilla, EnvioEnLote, MensajeEnCola } from '../src/ui/whatsapp';
 import { usePlan } from '../src/plan/PlanProvider';
 import { irAPlanes } from '../src/ui/pro';
 
-type Pestana = 'controles' | 'recordatorios';
+type Pestana = 'controles' | 'escribir' | 'recordatorios';
 
 function numeroDeControl(c: ControlConPaciente, cfg: ConfigMensajes): string | null {
   return normalizarTelefono(c.whatsapp || c.telefonoPrincipal, cfg.codigoPais);
@@ -42,6 +44,19 @@ function numeroDeCita(c: Cita, cfg: ConfigMensajes): string | null {
 function impedimentoControl(c: ControlConPaciente, cfg: ConfigMensajes): string | null {
   if (!c.consentimientoWhatsapp) return 'Sin autorización para WhatsApp';
   if (!numeroDeControl(c, cfg)) return 'Sin número de WhatsApp válido';
+  return null;
+}
+
+/** Día local (AAAA-MM-DD) de un momento guardado. */
+const diaLocal = (momento: string) => aISO(deDate(new Date(momento)));
+
+function numeroDeEscribir(c: PorEscribirConPaciente, cfg: ConfigMensajes): string | null {
+  return normalizarTelefono(c.whatsapp || c.telefonoPrincipal, cfg.codigoPais);
+}
+
+function impedimentoEscribir(c: PorEscribirConPaciente, cfg: ConfigMensajes): string | null {
+  if (!c.consentimientoWhatsapp) return 'Sin autorización para WhatsApp';
+  if (!numeroDeEscribir(c, cfg)) return 'Sin número de WhatsApp válido';
   return null;
 }
 
@@ -61,6 +76,8 @@ export default function Controles() {
   const [controles, setControles] = useState<ControlConPaciente[]>([]);
   const [diaRecordatorio, setDiaRecordatorio] = useState(sumarDias(hoy, 1));
   const [citas, setCitas] = useState<Cita[]>([]);
+  const [porEscribir, setPorEscribir] = useState<PorEscribirConPaciente[]>([]);
+  const [proximosEscribir, setProximosEscribir] = useState(0);
   const [enviados, setEnviados] = useState<Map<string, string>>(new Map());
   const [marcados, setMarcados] = useState<Set<string>>(new Set());
   const [cola, setCola] = useState<MensajeEnCola[] | null>(null);
@@ -73,9 +90,10 @@ export default function Controles() {
       let activo = true;
       void (async () => {
         const config = await leerConfigMensajes(db);
-        const [lista, delDia] = await Promise.all([
+        const [lista, delDia, escribir] = await Promise.all([
           controlesPendientes(db, hoyISO()),
           citasEntre(db, `${diaRecordatorio}T00:00`, `${sumarDias(diaRecordatorio, 1)}T00:00`),
+          listaPorEscribir(db, hoyISO()),
         ]);
         const porRecordar = delDia.filter((c) => c.estado === 'solicitada' || c.estado === 'pendiente' || c.estado === 'confirmada');
         const yaEnviados = await recordatoriosEnviados(db, porRecordar.map((c) => c.id));
@@ -83,13 +101,17 @@ export default function Controles() {
         setCfg(config);
         setControles(lista);
         setCitas(porRecordar);
+        setPorEscribir(escribir.pendientes);
+        setProximosEscribir(escribir.proximos);
         setEnviados(yaEnviados);
         // Selección inicial: a quienes se les puede escribir y aún no se les escribió.
         setMarcados(
           new Set(
             pestana === 'controles'
               ? lista.filter((c) => !impedimentoControl(c, config)).map((c) => c.pacienteId)
-              : porRecordar.filter((c) => !impedimentoCita(c, config) && !yaEnviados.has(c.id)).map((c) => c.id),
+              : pestana === 'escribir'
+                ? escribir.pendientes.filter((c) => !impedimentoEscribir(c, config)).map((c) => c.consultaId)
+                : porRecordar.filter((c) => !impedimentoCita(c, config) && !yaEnviados.has(c.id)).map((c) => c.id),
           ),
         );
       })();
@@ -112,6 +134,8 @@ export default function Controles() {
 
   async function registrarApertura(m: MensajeEnCola) {
     await registrarMensaje(db, { pacienteId: m.pacienteId, citaId: m.citaId, tipo: m.tipo, telefono: m.numero });
+    // Al abrir el chat de "cómo sigue", el paciente sale de la lista de pendientes.
+    if (m.tipo === 'como_sigue') await marcarEscrito(db, m.clave);
   }
 
   function terminar() {
@@ -195,6 +219,43 @@ export default function Controles() {
     );
   }
 
+  // --- Escribirle a los 3 días: saber cómo sigue ---
+  function prepararEscribir() {
+    if (!esPro) return irAPlanes('whatsapp');
+    const horaActual = new Date().getHours();
+    const mensajes: MensajeEnCola[] = porEscribir
+      .filter((c) => marcados.has(c.consultaId) && !impedimentoEscribir(c, config))
+      .map((c) => ({
+        clave: c.consultaId,
+        nombre: `${c.nombres} ${c.apellidos}`,
+        detalle: `Consulta del ${textoFechaCorta(diaLocal(c.fechaVisita))}`,
+        numero: numeroDeEscribir(c, config) as string,
+        texto: rellenarPlantilla(config.plantillas.como_sigue, {
+          nombre: primerNombre(c.nombres),
+          consultorio: config.nombreConsultorio,
+          direccion: config.direccion,
+          horaActual,
+        }),
+        tipo: 'como_sigue',
+        pacienteId: c.pacienteId,
+        citaId: null,
+      }));
+    if (mensajes.length > 0) setCola(mensajes);
+  }
+
+  function yaEscrito(c: PorEscribirConPaciente) {
+    Alert.alert('Quitar de la lista', `¿Ya le escribió o le llamó a ${c.nombres} ${c.apellidos}?`, [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Sí, quitar',
+        onPress: async () => {
+          await marcarEscrito(db, c.consultaId);
+          setVersion((v) => v + 1);
+        },
+      },
+    ]);
+  }
+
   // --- Recordatorios de citas ---
   function prepararRecordatorios() {
     if (!esPro) return irAPlanes('whatsapp');
@@ -233,6 +294,8 @@ export default function Controles() {
   const marcadosControl = elegiblesControl.filter((c) => marcados.has(c.pacienteId)).length;
   const elegiblesCita = citas.filter((c) => !impedimentoCita(c, config));
   const marcadosCita = elegiblesCita.filter((c) => marcados.has(c.id)).length;
+  const elegiblesEscribir = porEscribir.filter((c) => !impedimentoEscribir(c, config));
+  const marcadosEscribir = elegiblesEscribir.filter((c) => marcados.has(c.consultaId)).length;
   const vencidos = controles.filter((c) => c.vencido);
   const proximos = controles.filter((c) => !c.vencido);
 
@@ -285,6 +348,7 @@ export default function Controles() {
         etiqueta="Lista"
         opciones={[
           { valor: 'controles', texto: `Controles (${controles.length})` },
+          { valor: 'escribir', texto: `Escribir (${porEscribir.length})` },
           { valor: 'recordatorios', texto: 'Recordatorios' },
         ]}
         valor={pestana}
@@ -314,6 +378,66 @@ export default function Controles() {
               </View>
               {vencidos.length > 0 && <Seccion titulo={`Ya les tocaba (${vencidos.length})`}>{vencidos.map(filaControl)}</Seccion>}
               {proximos.length > 0 && <Seccion titulo={`Próximos días (${proximos.length})`}>{proximos.map(filaControl)}</Seccion>}
+            </>
+          )}
+        </>
+      ) : pestana === 'escribir' ? (
+        <>
+          <Aviso tono="info">
+            Pacientes a quienes usted marcó "Escribirle en 3 días" en la consulta, para saber cómo siguen. Aparecen el día que les toca y
+            salen de la lista al abrirles el WhatsApp o al tocar "Ya le escribí". Es una lista aparte de los controles.
+          </Aviso>
+          {porEscribir.length === 0 ? (
+            <Seccion titulo="Al día">
+              <Text style={estilos.suave}>
+                No hay a quién escribirle hoy.{proximosEscribir > 0 ? ` En los próximos días: ${proximosEscribir}.` : ''}
+              </Text>
+            </Seccion>
+          ) : (
+            <>
+              <Boton
+                texto={`Preparar mensajes (${marcadosEscribir})${esPro ? '' : ' 🔒 Pro'}`}
+                onPress={prepararEscribir}
+                deshabilitado={marcadosEscribir === 0}
+              />
+              <View style={s.seleccion}>
+                <EnlaceTexto texto="Marcar todos" onPress={() => setMarcados(new Set(elegiblesEscribir.map((c) => c.consultaId)))} />
+                <EnlaceTexto texto="Desmarcar todos" onPress={() => setMarcados(new Set())} />
+              </View>
+              <Seccion titulo={`Por escribir (${porEscribir.length})`}>
+                {porEscribir.map((c) => {
+                  const impedimento = impedimentoEscribir(c, config);
+                  return (
+                    <View key={c.consultaId} style={s.fila}>
+                      <Casilla marcada={marcados.has(c.consultaId)} onPress={() => alternar(c.consultaId)} deshabilitada={Boolean(impedimento)} />
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Pressable onPress={() => router.push({ pathname: '/pacientes/[id]', params: { id: c.pacienteId } })}>
+                          <Text style={s.nombre}>
+                            {c.nombres} {c.apellidos}
+                          </Text>
+                        </Pressable>
+                        <Text style={estilos.suave}>
+                          {c.numeroExpediente} · {edadDesdeISO(c.fechaNacimiento)}
+                        </Text>
+                        <Text style={[estilos.pequeno, c.fecha < hoy && { color: colores.peligro }]}>
+                          • Consulta del {textoFechaCorta(diaLocal(c.fechaVisita))} ·{' '}
+                          {c.fecha === hoy ? 'le toca hoy' : `le tocaba desde ${textoDiaRelativo(c.fecha, hoy).toLowerCase()}`}
+                        </Text>
+                        {impedimento && (
+                          <Text style={s.impedimento}>
+                            {impedimento}
+                            {c.telefonoPrincipal ? ` · llamar al ${c.telefonoPrincipal}` : ''}
+                          </Text>
+                        )}
+                        <View style={s.accionesFila}>
+                          <EnlaceTexto texto="Ya le escribí / le llamé" onPress={() => yaEscrito(c)} />
+                        </View>
+                      </View>
+                    </View>
+                  );
+                })}
+              </Seccion>
+              {proximosEscribir > 0 && <Text style={estilos.suave}>En los próximos días: {proximosEscribir} más.</Text>}
             </>
           )}
         </>

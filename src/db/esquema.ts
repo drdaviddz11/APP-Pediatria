@@ -473,6 +473,22 @@ export const MIGRACIONES: string[] = [
     SELECT RAISE(ABORT, 'Solo se puede corregir una visita el mismo día; después agregue una nota aclaratoria.');
   END;
   `,
+
+  // Versión 14: "escribirle en 3 días" para saber cómo sigue el paciente (decisión del médico, 5 dic 2026).
+  // En tabla aparte para poder marcarlo como escrito días después sin tocar la visita.
+  `
+  CREATE TABLE por_escribir (
+    consulta_id TEXT PRIMARY KEY NOT NULL REFERENCES consultas (id) ON DELETE CASCADE,
+    paciente_id TEXT NOT NULL REFERENCES pacientes (id) ON DELETE CASCADE,
+    fecha TEXT NOT NULL,
+    activo INTEGER NOT NULL DEFAULT 1,
+    escrito_en TEXT,
+    creado_en TEXT NOT NULL,
+    actualizado_en TEXT NOT NULL
+  );
+  CREATE INDEX por_escribir_pendientes ON por_escribir (activo, escrito_en, fecha);
+  ` +
+    sqlTriggersCaptura(TABLAS_SYNC.slice(16, 17)),
 ];
 
 export async function migrarBaseDeDatos(db: SQLiteDatabase): Promise<void> {

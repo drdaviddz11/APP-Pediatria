@@ -13,6 +13,7 @@ import type { ResultadoEvaluacion } from '../../../src/crecimiento/tipos';
 import { COLOR_NIVEL } from '../../../src/ui/EvaluacionNutricional';
 import { agregarNota, corregirVisita, crearVisita, listarConsultas, listarNotas, puedeCorregirVisita, tipoMedicionPorEdad, VisitaEntrada } from '../../../src/db/consultas';
 import { vincularConsulta } from '../../../src/db/agenda';
+import { DIAS_PARA_ESCRIBIR, marcarParaEscribir, PorEscribir, porEscribirDePaciente } from '../../../src/db/porEscribir';
 import { corregirDatosBasicos, obtenerPaciente } from '../../../src/db/pacientes';
 import { crearFavorito, crearReceta, indicacionesSinFavorito, listarFavoritos, PESO_MAXIMO, PESO_MINIMO, Receta, recetasDePaciente, usarFavorito, validarIndicaciones } from '../../../src/db/recetas';
 import { sumarDias, sumarMeses } from '../../../src/agenda/tiempo';
@@ -45,8 +46,10 @@ interface Borrador {
   receta: string;
   /** Cita de control, DD/MM/AAAA. */
   control: string;
+  /** Escribirle en 3 días para saber cómo sigue. */
+  escribir: boolean;
 }
-const BORRADOR_VACIO: Borrador = { peso: '', talla: '', pc: '', texto: '', receta: '', control: '' };
+const BORRADOR_VACIO: Borrador = { peso: '', talla: '', pc: '', texto: '', receta: '', control: '', escribir: false };
 /** Lo que se está escribiendo de la visita nueva no se pierde al ir a otra pantalla y volver. */
 const borradores = new Map<string, Borrador>();
 
@@ -126,6 +129,7 @@ interface Datos {
   visitas: Consulta[]; // de la más antigua a la más reciente
   recetas: Map<string, Receta[]>; // por visita
   notas: Map<string, NotaAclaratoria[]>;
+  escribir: Map<string, PorEscribir>; // "escribirle en 3 días", por visita
 }
 
 export default function Expediente() {
@@ -145,7 +149,12 @@ export default function Expediente() {
     void (async () => {
       const paciente = await obtenerPaciente(db, id);
       if (!paciente) return;
-      const [lista, recetas, favs] = await Promise.all([listarConsultas(db, id), recetasDePaciente(db, id, 500), listarFavoritos(db)]);
+      const [lista, recetas, favs, escribir] = await Promise.all([
+        listarConsultas(db, id),
+        recetasDePaciente(db, id, 500),
+        listarFavoritos(db),
+        porEscribirDePaciente(db, id),
+      ]);
       const visitas = [...lista].reverse();
       const porVisita = new Map<string, Receta[]>();
       for (const r of [...recetas].reverse()) if (r.consultaId) porVisita.set(r.consultaId, [...(porVisita.get(r.consultaId) ?? []), r]);
@@ -155,7 +164,7 @@ export default function Expediente() {
         if (n.length > 0) notas.set(v.id, n);
       }
       if (!vigente) return;
-      setDatos({ paciente, visitas, recetas: porVisita, notas });
+      setDatos({ paciente, visitas, recetas: porVisita, notas, escribir });
       setFavoritos(favs.map((f) => ({ id: f.id, texto: f.texto })));
     })();
     return () => {
@@ -199,6 +208,7 @@ export default function Expediente() {
               visita={v}
               recetas={datos.recetas.get(v.id) ?? []}
               notas={datos.notas.get(v.id) ?? []}
+              escribir={datos.escribir.get(v.id) ?? null}
               edadMeses={edadMeses}
               favoritos={favoritos}
               alCambiarFavoritos={recargarFavoritos}
@@ -301,6 +311,7 @@ function BloqueVisita({
   visita: v,
   recetas,
   notas,
+  escribir,
   edadMeses,
   favoritos,
   alCambiarFavoritos,
@@ -310,6 +321,7 @@ function BloqueVisita({
   visita: Consulta;
   recetas: Receta[];
   notas: NotaAclaratoria[];
+  escribir: PorEscribir | null;
   edadMeses: number | null;
   favoritos: { id: string; texto: string }[];
   alCambiarFavoritos: () => void;
@@ -324,7 +336,9 @@ function BloqueVisita({
     pc: texto0(v.perimetroCefalicoCm),
     texto: v.texto,
     control: controlInicial ? aTextoUsuario(controlInicial) : '',
+    escribir: !!escribir?.activo,
   });
+  const diaVisita = aISO(deDate(new Date(v.fechaHora)));
   const [conReceta, setConReceta] = useState(false);
   const [conNota, setConNota] = useState(false);
   const [nota, setNota] = useState('');
@@ -357,13 +371,14 @@ function BloqueVisita({
       Alert.alert('Visita', m.error);
       return;
     }
-    const c = leerControl(b.control, aISO(deDate(new Date(v.fechaHora))));
+    const c = leerControl(b.control, diaVisita);
     if ('error' in c) {
       Alert.alert('Visita', c.error);
       return;
     }
     try {
       await corregirVisita(db, v.id, { texto: b.texto, pesoKg: m.pesoKg, tallaCm: m.tallaCm, perimetroCefalicoCm: m.pc, fechaSeguimiento: c.iso }, { edadMeses });
+      if (b.escribir !== !!escribir?.activo) await marcarParaEscribir(db, v.id, p.id, sumarDias(diaVisita, DIAS_PARA_ESCRIBIR), b.escribir);
       setCorrigiendo(false);
       alCambiar();
     } catch (e) {
@@ -394,7 +409,13 @@ function BloqueVisita({
           <CamposMedidas b={b} setB={(x) => setB((a) => ({ ...a, ...x }))} conPC={edadMeses != null && edadMeses < 36} />
           <DiagnosticoEnVivo paciente={p} b={b} edadMeses={edadMeses} anterior={null} fechaHora={v.fechaHora} />
           <Entrada valor={b.texto} alCambiar={(t) => setB((a) => ({ ...a, texto: t }))} multilinea placeholder="Escriba la visita" />
-          <CitaControl valor={b.control} alCambiar={(t) => setB((a) => ({ ...a, control: t }))} desde={aISO(deDate(new Date(v.fechaHora)))} />
+          <CitaControl
+            valor={b.control}
+            alCambiar={(t) => setB((a) => ({ ...a, control: t }))}
+            desde={diaVisita}
+            escribir={b.escribir}
+            alCambiarEscribir={(x) => setB((a) => ({ ...a, escribir: x }))}
+          />
           <FilaBotones guardar={() => void guardarCorreccion()} cancelar={() => setCorrigiendo(false)} />
         </View>
       ) : (
@@ -435,6 +456,13 @@ function BloqueVisita({
 
       {v.fechaSeguimiento && !corrigiendo && (
         <Text style={s.control}>📅 Cita de control: {fechaControl(v.fechaSeguimiento)}</Text>
+      )}
+      {escribir?.activo && !corrigiendo && (
+        <Text style={s.control}>
+          {escribir.escritoEn
+            ? `💬 Ya se le escribió para ver cómo sigue (${fechaReceta(new Date(escribir.escritoEn))})`
+            : `💬 Escribirle el ${fechaControl(escribir.fecha)} para ver cómo sigue`}
+        </Text>
       )}
 
       {conReceta ? (
@@ -522,6 +550,7 @@ function NuevaVisita({
     try {
       const visita: VisitaEntrada = { texto: b.texto, pesoKg: m.pesoKg, tallaCm: m.tallaCm, perimetroCefalicoCm: m.pc, fechaSeguimiento: c.iso };
       const consultaId = await crearVisita(db, p.id, visita, { edadMeses });
+      if (b.escribir) await marcarParaEscribir(db, consultaId, p.id, sumarDias(aISO(hoy()), DIAS_PARA_ESCRIBIR), true);
       if (indicaciones.length > 0) {
         await crearReceta(db, { pacienteId: p.id, consultaId, indicaciones, pesoKg: m.pesoKg });
         if (conImpresion) await imprimirReceta(p, indicaciones, m.pesoKg, new Date());
@@ -575,7 +604,7 @@ function NuevaVisita({
         <AvisoPro funcion="receta" compacto />
       )}
 
-      <CitaControl valor={b.control} alCambiar={(t) => setB({ control: t })} />
+      <CitaControl valor={b.control} alCambiar={(t) => setB({ control: t })} escribir={b.escribir} alCambiarEscribir={(x) => setB({ escribir: x })} />
 
       <View style={{ gap: espacio.s, marginTop: espacio.m }}>
         {esPro && hayReceta && (
@@ -812,11 +841,28 @@ function TarjetaDiagnostico({ ev, compacta }: { ev: ResultadoEvaluacion; compact
 }
 
 /** Cita de control: fecha escrita o con un toque (1 semana, 1 mes…). La usan los recordatorios de controles. */
-function CitaControl({ valor, alCambiar, desde = aISO(hoy()) }: { valor: string; alCambiar: (t: string) => void; desde?: string }) {
+function CitaControl({
+  valor,
+  alCambiar,
+  desde = aISO(hoy()),
+  escribir,
+  alCambiarEscribir,
+}: {
+  valor: string;
+  alCambiar: (t: string) => void;
+  desde?: string;
+  escribir: boolean;
+  alCambiarEscribir: (si: boolean) => void;
+}) {
   const c = leerControl(valor, desde);
+  const diaEscribir = sumarDias(desde, DIAS_PARA_ESCRIBIR);
   return (
     <View style={{ gap: espacio.s, marginTop: espacio.m }}>
       <Text style={s.visitaFecha}>📅 Cita de control</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+        <Pastilla texto={`💬 Escribirle en ${DIAS_PARA_ESCRIBIR} días`} activa={escribir} onPress={() => alCambiarEscribir(!escribir)} />
+        {escribir && <Text style={s.mini}>Aparecerá en Controles → "Escribir" el {fechaControl(diaEscribir)}.</Text>}
+      </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {CONTROLES.map(([etiqueta, calcular]) => {
           const f = leerFechaISO(calcular(desde));

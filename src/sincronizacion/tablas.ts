@@ -35,6 +35,8 @@ export const TABLAS_SYNC: TablaSync[] = [
   { nombre: 'constancias', llave: ['id'], inmutable: true, columnasFecha: ['creado_en'] },
   // Versión 11 (cumpleaños).
   { nombre: 'felicitaciones', llave: ['paciente_id', 'anio'], columnasFecha: ['creado_en'] },
+  // Versión 14 (escribirle en 3 días).
+  { nombre: 'por_escribir', llave: ['consulta_id'], columnasFecha: ['actualizado_en', 'creado_en'] },
 ];
 
 /** Ajustes que pertenecen a cada equipo y no se comparten (la fecha del último respaldo de ESTE equipo). */

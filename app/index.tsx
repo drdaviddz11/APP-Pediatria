@@ -10,6 +10,7 @@ import { Cita, esActiva, nombreCita } from '../src/agenda/tipos';
 import { citasEntre, citasPorEstado } from '../src/db/agenda';
 import { buscarPacientes, ResumenPaciente } from '../src/db/pacientes';
 import { contarControlesPendientes } from '../src/db/seguimiento';
+import { listaPorEscribir } from '../src/db/porEscribir';
 import { resumenCumpleanosHoy } from '../src/db/cumpleanos';
 import { useBloqueo } from '../src/seguridad/BloqueoProvider';
 import { diasDesde, leerInfoRespaldo, resumenActual } from '../src/db/respaldo';
@@ -28,6 +29,7 @@ interface Datos {
   pendientes: Cita[];
   canceladas: Cita[];
   controles: number;
+  porEscribir: number;
   citasManana: number;
   /** Días desde el último respaldo (null: nunca); solo si hay pacientes. */
   diasRespaldo: number | null;
@@ -75,11 +77,12 @@ export default function Panel() {
           leerInfoRespaldo(db),
           resumenActual(db),
         ]);
-        const [hoyCaja, ajustesCaja, sinCerrar, cumpleanos] = await Promise.all([
+        const [hoyCaja, ajustesCaja, sinCerrar, cumpleanos, escribir] = await Promise.all([
           totalDeHoy(db),
           leerAjustesCaja(db),
           diasSinCerrar(db),
           resumenCumpleanosHoy(db, dia),
+          listaPorEscribir(db, dia),
         ]);
         if (activo) {
           setDatos({
@@ -88,6 +91,7 @@ export default function Panel() {
             pendientes,
             canceladas,
             controles,
+            porEscribir: escribir.pendientes.length,
             citasManana: manana.length,
             diasRespaldo: diasDesde(respaldo.ultimo),
             hayPacientes: totales.pacientes > 0,
@@ -162,6 +166,9 @@ export default function Panel() {
         <Text style={s.tarjetaTexto}>
           {datos?.controles ?? 0} {datos?.controles === 1 ? 'paciente necesita' : 'pacientes necesitan'} cita de control ·{' '}
           {datos?.citasManana ?? 0} {datos?.citasManana === 1 ? 'cita' : 'citas'} mañana por recordar
+          {datos && datos.porEscribir > 0
+            ? ` · ${datos.porEscribir} ${datos.porEscribir === 1 ? 'paciente' : 'pacientes'} por escribir para ver cómo siguen`
+            : ''}
         </Text>
         <Text style={s.tarjetaAccion}>Ver lista y enviar WhatsApp ›</Text>
       </Pressable>

@@ -197,8 +197,8 @@ export async function registrarMensaje(
     nuevoId(),
     m.pacienteId,
     m.citaId,
-    // Las felicitaciones se anotan en su propia tabla (felicitaciones); aquí quedarían como mensaje general.
-    m.tipo === 'cumpleanos' ? 'general' : m.tipo,
+    // Felicitaciones y "cómo sigue" tienen su propia tabla; aquí quedan como mensaje general.
+    m.tipo === 'cumpleanos' || m.tipo === 'como_sigue' ? 'general' : m.tipo,
     m.telefono,
     ahoraISO(),
   );

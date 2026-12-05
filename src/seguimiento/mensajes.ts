@@ -3,7 +3,7 @@
 
 import { textoFechaLarga } from '../agenda/tiempo';
 
-export type TipoMensaje = 'recordatorio' | 'propuesta' | 'general' | 'cumpleanos';
+export type TipoMensaje = 'recordatorio' | 'propuesta' | 'general' | 'cumpleanos' | 'como_sigue';
 
 export interface ConfigMensajes {
   /** Cómo se presenta el consultorio, por ejemplo "la consulta del Dr. Díaz". */
@@ -29,6 +29,7 @@ export const CONFIG_MENSAJES_PREDETERMINADA: ConfigMensajes = {
     general: '[SALUDO]. Le saludamos de [CONSULTORIO]. ',
     cumpleanos:
       '[SALUDO]. De parte de [CONSULTORIO], le deseamos un muy feliz cumpleaños a [NOMBRE], que hoy cumple [EDAD]. ¡Que tenga un día lleno de alegría! 🎂🎉',
+    como_sigue: '[SALUDO]. Le saludamos de [CONSULTORIO]. Le escribimos para saber cómo sigue [NOMBRE] desde su consulta. ¿Cómo le ha ido?',
   },
 };
 
@@ -58,6 +59,7 @@ export const NOMBRE_TIPO_MENSAJE: Record<TipoMensaje, string> = {
   propuesta: 'Propuesta de cita de control',
   general: 'Mensaje general',
   cumpleanos: 'Felicitación de cumpleaños',
+  como_sigue: 'Cómo sigue (a los 3 días de la consulta)',
 };
 
 /** "Buenos días" / "Buenas tardes" / "Buenas noches" según la hora local. */

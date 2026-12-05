@@ -22,6 +22,7 @@ const TABLAS = [
   'medicamentos_favoritos',
   'constancias',
   'felicitaciones',
+  'por_escribir',
 ];
 
 async function versionEsquema(db: SQLiteDatabase): Promise<number> {
