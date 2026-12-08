@@ -390,6 +390,14 @@ async function bajar(
   }
 
   const enEspera = new Set((await db.getAllAsync<{ seq: number }>('SELECT seq FROM sync_por_aplicar')).map((f) => f.seq));
+  // Si esta versión de la app conoce tablas nuevas, lo que llegó antes de esas tablas se descartó
+  // (una versión vieja no sabía qué hacer con ello): se vuelve a bajar todo desde el principio.
+  // Es seguro repetir: sync_versiones evita aplicar dos veces lo mismo o algo más viejo.
+  const conocidas = (await leerEstado<number>(db, 'tablas_conocidas')) ?? 0;
+  if (conocidas < TABLAS_SYNC.length) {
+    await guardarEstado(db, 'cursor', 0);
+    await guardarEstado(db, 'tablas_conocidas', TABLAS_SYNC.length);
+  }
   let cursor = (await leerEstado<number>(db, 'cursor')) ?? 0;
   let desde = Math.max(0, cursor - SOLAPE);
   let bajados = 0;

@@ -77,7 +77,7 @@ export default function Controles() {
   const [diaRecordatorio, setDiaRecordatorio] = useState(sumarDias(hoy, 1));
   const [citas, setCitas] = useState<Cita[]>([]);
   const [porEscribir, setPorEscribir] = useState<PorEscribirConPaciente[]>([]);
-  const [proximosEscribir, setProximosEscribir] = useState(0);
+  const [proximosEscribir, setProximosEscribir] = useState<PorEscribirConPaciente[]>([]);
   const [enviados, setEnviados] = useState<Map<string, string>>(new Map());
   const [marcados, setMarcados] = useState<Set<string>>(new Set());
   const [cola, setCola] = useState<MensajeEnCola[] | null>(null);
@@ -102,7 +102,7 @@ export default function Controles() {
         setControles(lista);
         setCitas(porRecordar);
         setPorEscribir(escribir.pendientes);
-        setProximosEscribir(escribir.proximos);
+        setProximosEscribir(escribir.lista.proximos);
         setEnviados(yaEnviados);
         // Selección inicial: a quienes se les puede escribir y aún no se les escribió.
         setMarcados(
@@ -388,10 +388,8 @@ export default function Controles() {
             salen de la lista al abrirles el WhatsApp o al tocar "Ya le escribí". Es una lista aparte de los controles.
           </Aviso>
           {porEscribir.length === 0 ? (
-            <Seccion titulo="Al día">
-              <Text style={estilos.suave}>
-                No hay a quién escribirle hoy.{proximosEscribir > 0 ? ` En los próximos días: ${proximosEscribir}.` : ''}
-              </Text>
+            <Seccion titulo="Hoy">
+              <Text style={estilos.suave}>Hoy no le toca escribirle a nadie.</Text>
             </Seccion>
           ) : (
             <>
@@ -437,8 +435,25 @@ export default function Controles() {
                   );
                 })}
               </Seccion>
-              {proximosEscribir > 0 && <Text style={estilos.suave}>En los próximos días: {proximosEscribir} más.</Text>}
             </>
+          )}
+          {proximosEscribir.length > 0 && (
+            <Seccion titulo={`Próximos días (${proximosEscribir.length})`}>
+              {proximosEscribir.map((c) => (
+                <View key={c.consultaId} style={s.fila}>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Pressable onPress={() => router.push({ pathname: '/pacientes/[id]', params: { id: c.pacienteId } })}>
+                      <Text style={s.nombre}>
+                        {c.nombres} {c.apellidos}
+                      </Text>
+                    </Pressable>
+                    <Text style={estilos.pequeno}>
+                      • Consulta del {textoFechaCorta(diaLocal(c.fechaVisita))} · escribirle {textoDiaRelativo(c.fecha, hoy).toLowerCase()}
+                    </Text>
+                  </View>
+                </View>
+              ))}
+            </Seccion>
           )}
         </>
       ) : (

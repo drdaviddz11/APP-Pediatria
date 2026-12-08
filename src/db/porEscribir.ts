@@ -71,8 +71,11 @@ export async function porEscribirDePaciente(db: SQLiteDatabase, pacienteId: stri
   return new Map(filas.map((f) => [f.consulta_id, aPorEscribir(f)]));
 }
 
-/** A quiénes toca escribirles hoy o ya les tocaba, y a cuántos les tocará en los próximos días. */
-export async function listaPorEscribir(db: SQLiteDatabase, hoy: string): Promise<{ pendientes: PorEscribirConPaciente[]; proximos: number }> {
+/** A quiénes toca escribirles hoy o ya les tocaba (pendientes), y a quiénes les tocará en los próximos días. */
+export async function listaPorEscribir(
+  db: SQLiteDatabase,
+  hoy: string,
+): Promise<{ pendientes: PorEscribirConPaciente[]; proximos: number; lista: { pendientes: PorEscribirConPaciente[]; proximos: PorEscribirConPaciente[] } }> {
   const filas = await db.getAllAsync<
     Fila & {
       nombres: string;
@@ -94,9 +97,7 @@ export async function listaPorEscribir(db: SQLiteDatabase, hoy: string): Promise
      WHERE e.activo = 1 AND e.escrito_en IS NULL
      ORDER BY e.fecha, p.apellidos, p.nombres`,
   );
-  const pendientes = filas
-    .filter((f) => f.fecha <= hoy)
-    .map((f) => ({
+  const todos = filas.map((f) => ({
       ...aPorEscribir(f),
       nombres: f.nombres,
       apellidos: f.apellidos,
@@ -107,5 +108,7 @@ export async function listaPorEscribir(db: SQLiteDatabase, hoy: string): Promise
       consentimientoWhatsapp: f.consentimiento_whatsapp === 1,
       fechaVisita: f.fecha_hora,
     }));
-  return { pendientes, proximos: filas.length - pendientes.length };
+  const pendientes = todos.filter((f) => f.fecha <= hoy);
+  const proximos = todos.filter((f) => f.fecha > hoy);
+  return { pendientes, proximos: proximos.length, lista: { pendientes, proximos } };
 }
