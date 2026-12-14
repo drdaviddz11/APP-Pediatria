@@ -8,7 +8,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { ComponentRef, useCallback, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { alertasTendencia, evaluarConsulta } from '../../../src/crecimiento/consulta';
-import { AVISO_CLINICO, interpretarIndicador, resumenNutricional, sustento } from '../../../src/crecimiento/interpretacion';
+import { AVISO_CLINICO, interpretarIndicador, percentilesPesoTalla, resumenNutricional, sustento } from '../../../src/crecimiento/interpretacion';
 import type { ResultadoEvaluacion } from '../../../src/crecimiento/tipos';
 import { COLOR_NIVEL } from '../../../src/ui/EvaluacionNutricional';
 import { agregarNota, corregirVisita, crearVisita, listarConsultas, listarNotas, puedeCorregirVisita, tipoMedicionPorEdad, VisitaEntrada } from '../../../src/db/consultas';
@@ -827,15 +827,23 @@ function TarjetaDiagnostico({ ev, compacta }: { ev: ResultadoEvaluacion; compact
     const i = interpretarIndicador(r);
     if (i) lineas.push({ ...i, sustento: sustento(r) });
   }
-  if (lineas.length === 0) return null;
+  const percentiles = percentilesPesoTalla(ev);
+  if (lineas.length === 0 && percentiles.length === 0) return null;
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: compacta ? 2 : 0 }}>
-      {lineas.map((l) => (
-        <View key={l.sustento + l.texto} style={[s.etiquetaDx, { backgroundColor: COLOR_NIVEL[l.nivel].fondo }]}>
-          <Text style={[s.etiquetaDxTexto, { color: COLOR_NIVEL[l.nivel].texto }]}>{l.texto}</Text>
-          {!compacta && <Text style={[s.mini, { color: COLOR_NIVEL[l.nivel].texto }]}>{l.sustento}</Text>}
-        </View>
-      ))}
+    <View style={{ gap: 4, marginTop: compacta ? 2 : 0 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+        {lineas.map((l) => (
+          <View key={l.sustento + l.texto} style={[s.etiquetaDx, { backgroundColor: COLOR_NIVEL[l.nivel].fondo }]}>
+            <Text style={[s.etiquetaDxTexto, { color: COLOR_NIVEL[l.nivel].texto }]}>{l.texto}</Text>
+            {!compacta && <Text style={[s.mini, { color: COLOR_NIVEL[l.nivel].texto }]}>{l.sustento}</Text>}
+          </View>
+        ))}
+      </View>
+      {percentiles.length > 0 && (
+        <Text style={s.percentiles}>
+          {percentiles.map((x) => `${x.etiqueta}: ${x.texto}`).join('   ·   ')}
+        </Text>
+      )}
     </View>
   );
 }
@@ -978,6 +986,7 @@ const s = StyleSheet.create({
   diagnostico: { gap: 6, marginTop: espacio.s, padding: espacio.s, borderRadius: radio.m, borderWidth: 1, borderColor: colores.borde, backgroundColor: colores.fondo },
   diagnosticoTitulo: { fontSize: texto.pequeno, fontWeight: '700', color: colores.texto },
   etiquetaDx: { borderRadius: radio.s, paddingVertical: 4, paddingHorizontal: 8, maxWidth: '100%' },
+  percentiles: { fontSize: texto.pequeno, color: colores.texto, fontWeight: '600' },
   etiquetaDxTexto: { fontSize: texto.pequeno, fontWeight: '700' },
   control: { fontSize: texto.normal, color: colores.texto, fontWeight: '600', marginTop: espacio.s },
   etiqueta: { fontSize: texto.pequeno, color: colores.textoSuave, marginBottom: 2 },

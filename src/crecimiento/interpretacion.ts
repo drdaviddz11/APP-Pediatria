@@ -6,7 +6,7 @@
 //   definen puntos de corte de desnutrición; se describe la posición por percentil.
 // Es apoyo a la decisión clínica: siempre requiere la valoración del médico.
 
-import { percentilDeZ } from './lms';
+import { percentilDeZ, textoPercentil } from './lms';
 import type { Indicador, Referencia, ResultadoEvaluacion, ResultadoIndicador } from './tipos';
 import { esReferenciaDown, NOMBRE_INDICADOR, NOMBRE_REFERENCIA } from './tipos';
 
@@ -138,10 +138,35 @@ export function interpretarIndicador(r: ResultadoIndicador): Interpretacion | nu
   return interpretar(r.indicador, r.referencia, r.z);
 }
 
-/** Texto que sustenta el resultado: indicador, referencia y puntaje Z. */
+/** "Z −1.20 · percentil 12" */
+export function zYPercentil(r: ResultadoIndicador): string {
+  if (r.z == null) return '';
+  const p = r.percentil ?? percentilDeZ(r.z);
+  return `Z ${r.z > 0 ? '+' : ''}${r.z.toFixed(2)} · percentil ${textoPercentil(p)}`;
+}
+
+/** Texto que sustenta el resultado: indicador, referencia, puntaje Z y percentil. */
 export function sustento(r: ResultadoIndicador): string {
-  const z = r.z == null ? '' : `, Z ${r.z > 0 ? '+' : ''}${r.z.toFixed(2)}`;
+  const z = r.z == null ? '' : `, ${zYPercentil(r)}`;
   return `${NOMBRE_INDICADOR[r.indicador]} (${NOMBRE_REFERENCIA[r.referencia]}${z})`;
+}
+
+/**
+ * Percentiles de un vistazo: peso para la edad, talla para la edad y (si hay) perímetro cefálico.
+ * Ej.: [{ etiqueta: 'Peso', texto: 'Z −0.85 · percentil 20' }, { etiqueta: 'Talla', … }]
+ */
+export function percentilesPesoTalla(e: ResultadoEvaluacion): { etiqueta: string; texto: string }[] {
+  const r: { etiqueta: string; texto: string }[] = [];
+  const etiquetas: [Indicador, string][] = [
+    ['pesoEdad', 'Peso para la edad'],
+    ['tallaEdad', 'Talla para la edad'],
+    ['pcEdad', 'Perímetro cefálico'],
+  ];
+  for (const [i, etiqueta] of etiquetas) {
+    const x = e.indicadores.find((y) => y.indicador === i && y.z != null);
+    if (x) r.push({ etiqueta, texto: zYPercentil(x) });
+  }
+  return r;
 }
 
 /**

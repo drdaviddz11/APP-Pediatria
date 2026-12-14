@@ -2,7 +2,7 @@
 // Un .docx es un .zip con unos archivos XML; aquí se arma lo mínimo que Word, Pages y Google Docs abren.
 
 import { alertasTendencia, evaluarConsulta } from '../crecimiento/consulta';
-import { interpretarIndicador, resumenNutricional, sustento } from '../crecimiento/interpretacion';
+import { interpretarIndicador, percentilesPesoTalla, resumenNutricional, sustento } from '../crecimiento/interpretacion';
 import { calcularEdad, deDate, leerFechaISO, textoEdad } from '../domain/fechas';
 import type { Consulta, HistoriaClinica, NotaAclaratoria, Paciente } from '../domain/types';
 
@@ -276,6 +276,8 @@ export function bloquesExpediente(d: DatosExpediente, generado = new Date()): Bl
       if (pc && ipc) lineas.push({ ...ipc, sustento: sustento(pc) });
       for (const l of lineas)
         b.push({ tipo: 'parrafo', sangria: true, trozos: [{ t: l.texto, negrita: true, color: COLOR_NIVEL[l.nivel] }, { t: ` — ${l.sustento}`, color: '555555' }] });
+      const pct = percentilesPesoTalla(ev);
+      if (pct.length) b.push({ tipo: 'parrafo', sangria: true, trozos: [{ t: pct.map((x) => `${x.etiqueta}: ${x.texto}`).join('  ·  ') }] });
       if (anterior)
         for (const a of alertasTendencia(evaluarConsulta(p, anterior), ev))
           b.push({ tipo: 'parrafo', sangria: true, trozos: [{ t: `⚠ ${a.mensaje}`, negrita: true, color: COLOR_NIVEL.grave }] });
