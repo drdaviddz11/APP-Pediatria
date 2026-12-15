@@ -374,3 +374,65 @@ export async function corregirDatosBasicos(
     await registrarBitacora(db, 'paciente', id, 'modificar', anterior);
   });
 }
+
+// ---------------------------------------------------------------------------
+// Expedientes repetidos
+// ---------------------------------------------------------------------------
+
+export interface ContenidoPaciente {
+  consultas: number;
+  recetas: number;
+  constancias: number;
+  cobros: number;
+  citas: number;
+}
+
+/** Qué tiene guardado el expediente (para saber si se puede eliminar). */
+export async function contenidoDePaciente(db: SQLiteDatabase, id: string): Promise<ContenidoPaciente> {
+  const f = await db.getFirstAsync<ContenidoPaciente>(
+    `SELECT (SELECT COUNT(*) FROM consultas WHERE paciente_id = ?) AS consultas,
+            (SELECT COUNT(*) FROM recetas WHERE paciente_id = ?) AS recetas,
+            (SELECT COUNT(*) FROM constancias WHERE paciente_id = ?) AS constancias,
+            (SELECT COUNT(*) FROM cobros WHERE paciente_id = ?) AS cobros,
+            (SELECT COUNT(*) FROM citas WHERE paciente_id = ?) AS citas`,
+    id,
+    id,
+    id,
+    id,
+    id,
+  );
+  return f ?? { consultas: 0, recetas: 0, constancias: 0, cobros: 0, citas: 0 };
+}
+
+/** Por qué no se puede eliminar (null = sí se puede). */
+export function motivoNoEliminar(c: ContenidoPaciente): string | null {
+  const partes = [
+    c.consultas ? `${c.consultas} ${c.consultas === 1 ? 'visita' : 'visitas'}` : null,
+    c.recetas ? `${c.recetas} ${c.recetas === 1 ? 'receta' : 'recetas'}` : null,
+    c.constancias ? `${c.constancias} ${c.constancias === 1 ? 'constancia' : 'constancias'}` : null,
+    c.cobros ? `${c.cobros} ${c.cobros === 1 ? 'cobro' : 'cobros'}` : null,
+  ].filter(Boolean);
+  return partes.length ? `Este expediente tiene ${partes.join(', ')}; solo se eliminan expedientes vacíos.` : null;
+}
+
+/**
+ * Elimina un expediente repetido y vacío (sin visitas, recetas, constancias ni cobros).
+ * Se borran también sus citas, antecedentes y avisos. Queda una copia de sus datos en la bitácora.
+ */
+export async function eliminarExpedienteVacio(db: SQLiteDatabase, id: string): Promise<void> {
+  const p = await obtenerPaciente(db, id);
+  if (!p) throw new Error('El expediente ya no existe.');
+  const motivo = motivoNoEliminar(await contenidoDePaciente(db, id));
+  if (motivo) throw new Error(motivo);
+  await db.withTransactionAsync(async () => {
+    await registrarBitacora(db, 'paciente', id, 'eliminar', {
+      motivo: 'Expediente repetido y vacío',
+      numeroExpediente: p.numeroExpediente,
+      nombres: p.nombres,
+      apellidos: p.apellidos,
+      fechaNacimiento: p.fechaNacimiento,
+      telefonoPrincipal: p.telefonoPrincipal,
+    });
+    await db.runAsync('DELETE FROM pacientes WHERE id = ?', id);
+  });
+}

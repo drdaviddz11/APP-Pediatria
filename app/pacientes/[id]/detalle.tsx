@@ -22,6 +22,7 @@ import { colores, espacio, radio, texto } from '../../../src/ui/tema';
 import { usePlan } from '../../../src/plan/PlanProvider';
 import { irAPlanes } from '../../../src/ui/pro';
 import { DescargarWord } from '../../../src/ui/DescargarWord';
+import { EliminarExpediente } from '../../../src/ui/EliminarExpediente';
 
 function medidas(c: Consulta): string {
   const partes: string[] = [];
@@ -272,6 +273,7 @@ export default function Expediente() {
         <Dato etiqueta="Autoriza mensajes por WhatsApp" valor={paciente.consentimientoWhatsapp ? 'Sí' : 'No registrado'} />
       </Seccion>
       <DescargarWord pacienteId={paciente.id} />
+      <EliminarExpediente pacienteId={paciente.id} nombre={`${paciente.nombres} ${paciente.apellidos}`} />
     </PantallaSimple>
   );
 }

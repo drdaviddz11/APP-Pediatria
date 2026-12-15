@@ -489,6 +489,22 @@ export const MIGRACIONES: string[] = [
   CREATE INDEX por_escribir_pendientes ON por_escribir (activo, escrito_en, fecha);
   ` +
     sqlTriggersCaptura(TABLAS_SYNC.slice(16, 17)),
+
+  // Versión 15: eliminar expedientes repetidos (decisión del médico, 15 dic 2026), solo si están vacíos:
+  // sin visitas, recetas, constancias ni cobros. Vale también cuando el borrado llega del otro equipo.
+  `
+  DROP TRIGGER pacientes_reales_sin_borrar;
+  CREATE TRIGGER pacientes_reales_sin_borrar BEFORE DELETE ON pacientes
+  WHEN OLD.es_demo = 0 AND (
+    EXISTS (SELECT 1 FROM consultas WHERE paciente_id = OLD.id)
+    OR EXISTS (SELECT 1 FROM recetas WHERE paciente_id = OLD.id)
+    OR EXISTS (SELECT 1 FROM constancias WHERE paciente_id = OLD.id)
+    OR EXISTS (SELECT 1 FROM cobros WHERE paciente_id = OLD.id)
+  )
+  BEGIN
+    SELECT RAISE(ABORT, 'Solo se puede eliminar un expediente sin visitas, recetas, constancias ni cobros.');
+  END;
+  `,
 ];
 
 export async function migrarBaseDeDatos(db: SQLiteDatabase): Promise<void> {
